@@ -117,7 +117,7 @@
       </div>
     </div>
     <div class="actions">
-      <button class="btn-primary" onclick="addPatient()">حفظ وإرسال إلى Google Sheets</button>
+      <button class="btn-primary" onclick="addPatient()">حفظ المراجع</button>
     </div>
   </div>
 
@@ -125,7 +125,7 @@
     <input id="searchInput" type="text" placeholder="ابحث باسم المراجع أو رقم الهاتف..." oninput="renderPatients()" />
   </div>
 
-  <div id="patientsList"></div>
+  <div class="card"><h3>المتابعات المستحقة</h3><div id="dueList"></div></div><div id="patientsList"></div>
 </div>
 
 <!-- نافذة الملاحظات -->
@@ -183,7 +183,7 @@
   };
   let activeNoteCtx = null;
 
-  document.getElementById('pDate').valueAsDate = new Date();
+  document.getElementById('pDate').value = today();
   updateBadges();
 
   function unlockApp() {
@@ -219,9 +219,26 @@
   function addDays(dateStr, days) {
     const d = new Date(dateStr + 'T00:00:00');
     d.setDate(d.getDate() + days);
-    return d.toISOString().slice(0, 10);
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   }
 
+  function today(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+  function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+  const stages=[{day:0,label:'رسالة الشكر',msg:'شكراً لاختيارك عيادات ريم لليزر، سعدنا بثقتك بينا ونتمنى إلك تجربة مميزة.'},{day:5,label:'رسالة الاطمئنان',msg:'حبينا نطمن عليك بعد جلسة الليزر، شلون وضع البشرة وياك؟ إذا عندك أي استفسار إحنا بخدمتك.'},{day:19,label:'تذكير بالحجز',msg:'حبينا نذكرك بأن موعد جلستك القادمة بعد يومين، تحب نرتبلك حجز بالوقت اللي يناسبك؟'}];
+  function renderDue(){
+    const root=document.getElementById('dueList'); root.replaceChildren();
+    let count=0;
+    for(const p of state.patients) for(const st of stages){
+      const date=addDays(p.sessionDate,st.day);
+      if(date>today() || p.sent?.[st.day])continue;
+      count++;
+      const div=document.createElement('div');div.className='note-box';
+      const label=document.createElement('p');label.textContent=p.name+' — '+st.label+' — '+date;div.append(label);
+      const a=document.createElement('a');a.className='btn-primary';a.style.cssText='display:inline-block;padding:10px;border-radius:8px;text-decoration:none;margin:4px';a.textContent='فتح واتساب';a.target='_blank';a.rel='noopener noreferrer';a.href='https://wa.me/'+formatPhoneWa(p.phone)+'?text='+encodeURIComponent('هلا '+p.name+'، '+(st.day===19 && date<today()?'حبينا نذكرك بموعد جلستك القادمة، تحب نرتبلك حجز؟':st.msg));div.append(a);
+      const b=document.createElement('button');b.textContent='تأكيد تم الإرسال';b.className='btn-light';b.onclick=()=>{if(confirm('هل أرسلت الرسالة فعلاً؟')){p.sent??={};p.sent[st.day]=new Date().toISOString();persistLocal();renderPatients();}};div.append(b);root.append(div);
+    }
+    if(!count)root.textContent='لا توجد متابعات مستحقة حالياً';
+  }
   function formatPhoneWa(phone) {
     let p = (phone || '').replace(/\D/g, '');
     if (p.startsWith('07')) p = '964' + p.slice(1);
@@ -232,8 +249,8 @@
     const name = document.getElementById('pName').value.trim();
     const phone = document.getElementById('pPhone').value.trim();
     const sessionDate = document.getElementById('pDate').value;
-    if (!name || !sessionDate) {
-      alert('يرجى إدخال اسم المراجع وتاريخ الجلسة');
+    if (!name || !/^9647\d{9}$/.test(formatPhoneWa(phone)) || !sessionDate) {
+      alert('يرجى إدخال الاسم ورقم عراقي صحيح وتاريخ الجلسة');
       return;
     }
     const patient = {
@@ -241,6 +258,7 @@
       name,
       phone,
       sessionDate,
+      sent: {},
       day5Date: addDays(sessionDate, 5),
       day21Date: addDays(sessionDate, 21),
       day5Status: 'بانتظار الاتصال',
@@ -312,7 +330,7 @@
     const p = state.patients.find(x => x.id === id);
     if (!p) return;
     document.getElementById('noteModalTitle').textContent =
-      stage === 5 ? `ملاحظات 5 أيام - ${p.name}` : `ملاحظات 21 يوم - ${p.name}`;
+      stage === 5 ? `ملاحظات 5 أيام - ${esc(p.name)}` : `ملاحظات 21 يوم - ${esc(p.name)}`;
     document.getElementById('noteStatus').value = stage === 5 ? p.day5Status : p.day21Status;
     document.getElementById('noteText').value = '';
     document.getElementById('noteModal').classList.add('open');
@@ -382,6 +400,7 @@
   }
 
   function renderPatients() {
+    renderDue();
     const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
     const list = document.getElementById('patientsList');
     const filtered = state.patients.filter(p =>
@@ -397,8 +416,8 @@
         <div class="card">
           <div class="patient-head">
             <div>
-              <strong style="font-size:16px;">${p.name}</strong>
-              <span style="color:var(--muted);margin-right:8px;">${p.phone || 'بدون رقم'}</span>
+              <strong style="font-size:16px;">${esc(p.name)}</strong>
+              <span style="color:var(--muted);margin-right:8px;">${esc(p.phone || 'بدون رقم')}</span>
             </div>
             <div>
               <span class="pill ${p.day5Status === 'تم التواصل' ? 'pill-done' : 'pill-wait'}">5 أيام: ${p.day5Status}</span>
@@ -406,12 +425,12 @@
             </div>
           </div>
           <div class="meta">
-            <div><strong>الجلسة:</strong> ${p.sessionDate}</div>
-            <div><strong>متابعة 5 أيام:</strong> ${p.day5Date}</div>
-            <div><strong>متابعة 21 يوم:</strong> ${p.day21Date}</div>
+            <div><strong>الجلسة:</strong> ${esc(p.sessionDate)}</div>
+            <div><strong>متابعة 5 أيام:</strong> ${esc(p.day5Date)}</div>
+            <div><strong>متابعة 21 يوم:</strong> ${esc(p.day21Date)}</div>
           </div>
-          ${p.day5Notes ? `<div class="note-box"><strong>ملاحظات 5 أيام:</strong> ${p.day5Notes}</div>` : ''}
-          ${p.day21Notes ? `<div class="note-box"><strong>ملاحظات 21 يوم:</strong> ${p.day21Notes}</div>` : ''}
+          ${p.day5Notes ? `<div class="note-box"><strong>ملاحظات 5 أيام:</strong> ${esc(p.day5Notes)}</div>` : ''}
+          ${p.day21Notes ? `<div class="note-box"><strong>ملاحظات 21 يوم:</strong> ${esc(p.day21Notes)}</div>` : ''}
           <div class="actions">
             ${p.phone ? `<a href="tel:${p.phone}" style="text-decoration:none;"><button class="btn-blue">اتصال</button></a>` : ''}
             ${wa ? `<a href="https://wa.me/${wa}" target="_blank" style="text-decoration:none;"><button class="btn-primary">واتساب</button></a>` : ''}
